@@ -2128,31 +2128,62 @@ function initializeDbVar() {
             // NEWDATATYPE: might need some way to display the values of special data types
             // from the raw value
             r.body.forEach(row => {
-                for(let i = 0; i < groupColumns.length; i++) {
-                    if(row[i] === null) {
-                        row[i] = { v: l10n.dbNull, s: null, e: '' };
+                for(let i = 0; i < row.length; i++) {
+                    // first the grouped columns:
+                    if(i < groupColumns.length) {
+                        if(row[i] === null) {
+                            row[i] = { v: l10n.dbNull, s: null, e: '' };
+                        }
+                        else if(colAttrs[i].type === 'entity' || colAttrs[i].type === 'entity-mc') {
+                            row[i] = db.getEntityDisplayObject(row[i]);
+                        }
+                        else if(colAttrs[i].type === 'url' && row[i]) {
+                            row[i] = { v: row[i], s: row[i], e: row[i] };
+                        }
+                        else {
+                            let cut = tryCutCellText(row[i], groupColumns[i]);
+                            let val = cut.show;
+                            if(cut.hide)
+                                val += getShowMoreSpan(cut.hide, false, undefined, true)[0].outerHTML;
+                            row[i] = { v: val, s: row[i], e: val };
+                        }
                     }
-                    else if(colAttrs[i].type === 'entity' || colAttrs[i].type === 'entity-mc') {
-                        row[i] = db.getEntityDisplayObject(row[i]);
-                    }
-                    else if(colAttrs[i].type === 'url' && row[i]) {
-                        row[i] = { v: row[i], s: row[i], e: row[i] };
-                    }
+                    // then the aggregate columns:
                     else {
-                        let cut = tryCutCellText(row[i], groupColumns[i]);
-                        let val = cut.show;
-                        if(cut.hide)
-                            val += getShowMoreSpan(cut.hide, false, undefined, true)[0].outerHTML;
-                        row[i] = { v: val, s: row[i], e: val };
+                        if(linkListColumns.includes(i)) {
+                            // column is a list of entity links with ID or Name
+                            let linkList = row[i];
+                            if(Array.isArray(linkList)) {
+                                linkList.sort((a, b) => a.label > b.label ? 1 : (a.label < b.label ? -1 : 0));
+                                row[i] = { 
+                                    display: 'entityLinkList', 
+                                    value: linkList.map(x => x.html), 
+                                    order: linkList.length 
+                                };
+                            }
+                        }                        
+                        else {
+                            // transform atomic value into Datatables cell object
+                            if(typeof row[i] === 'number') {
+                                row[i] = { v: row[i].toLocaleString(), s: row[i], e: row[i]};
+                            }
+                            else if(typeof row[i] === 'string' && colAttrs[i].type === 'date') {
+                                let dt = new Date(row[i]);
+                                // Note: Excel export will look ugly for dates before 1900, but there is no way
+                                // to make Datatables not convert ISO date strings to Excel date
+                                row[i] = { v: dt.toLocaleDateString(), s: dt.getTime(), e: row[i] };
+                            }
+                            else {
+                                if(row[i] === undefined) {
+                                    // undefined makes problems with clipboard copy, so set null
+                                    row[i] = null;
+                                }
+                                // export null as empty string, otherwise CSV and clipboard export will show 'null'
+                                row[i] = { v: row[i], s: row[i], e: row[i] === null ? '' : row[i] };
+                            }
+                        }
                     }
-                }
-                linkListColumns.forEach(colIndex => {
-                    let linkList = row[colIndex];
-                    if(Array.isArray(linkList)) {
-                        linkList.sort((a, b) => a.label > b.label ? 1 : (a.label < b.label ? -1 : 0));
-                        row[colIndex] = { display: 'entityLinkList', value: linkList.map(x => x.html), order: linkList.length };
-                    }
-                });
+                }                
             });
 
             r.grandTotal = r.body.length;
